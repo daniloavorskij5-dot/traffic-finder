@@ -179,3 +179,7 @@ app.include_router(scheduler_router)
 
 from app.discovery import router as discovery_router
 app.include_router(discovery_router)
+
+
+from app.telegram_web import router as telegram_web_router
+app.include_router(telegram_web_router)
