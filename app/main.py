@@ -54,36 +54,26 @@ def health():
 @app.get("/", response_class=HTMLResponse)
 def dashboard():
     with sqlite3.connect(DB) as c:
-        contacts=c.execute("select count(*) from contacts").fetchone()[0]
         groups=c.execute("select count(*) from groups").fetchone()[0]
-        events=c.execute("select count(*) from activity").fetchone()[0]
-        campaigns=c.execute("select count(*) from campaigns").fetchone()[0]
-        recent=c.execute("select action,details,created_at from activity order by id desc limit 6").fetchall()
-    tg_ready=bool(os.getenv("TG_API_ID") and os.getenv("TG_API_HASH") and os.getenv("TG_SESSION"))
+        contacts=c.execute("select count(*) from contacts").fetchone()[0]
+        campaigns=c.execute("select count(*) from lead_campaigns").fetchone()[0]
+        leads=c.execute("select count(*) from leads").fetchone()[0]
+        clicks=c.execute("select count(*) from lead_clicks").fetchone()[0]
+        recent=c.execute("select action,details,created_at from activity order by id desc limit 8").fetchall()
     rows="".join(f"<tr><td>{esc(a)}</td><td>{esc(d)}</td><td>{esc(t)}</td></tr>" for a,d,t in recent)
-    if not rows:
-        rows="<tr><td colspan=3><div class=empty>Пока нет действий. Начни с поиска сообществ или подключения Telegram.</div></td></tr>"
-    tg_tag='<span class="tag ok">Подключён</span>' if tg_ready else '<span class="tag warn">Требует настройки</span>'
-    tg_text="Telegram-сессия и API credentials настроены." if tg_ready else "Подключи Telegram, чтобы включить поиск от своего аккаунта и синхронизацию."
+    if not rows: rows="<tr><td colspan=3 class=muted>Пока нет действий. Создай кампанию привлечения.</td></tr>"
     body=f"""
-    <p class="subheading">Центр управления Telegram-сообществами, контактами и рекламными кампаниями.</p>
-    <section class="grid">
-      <article class="card stat"><div class="statlabel">Сообщества в каталоге</div><div class="statnum">{groups}</div><div class="statfoot">Сохранённые группы и каналы</div></article>
-      <article class="card stat"><div class="statlabel">CRM-контакты</div><div class="statnum">{contacts}</div><div class="statfoot">Ваши рабочие контакты</div></article>
-      <article class="card stat"><div class="statlabel">Кампании</div><div class="statnum">{campaigns}</div><div class="statfoot">Созданные кампании</div></article>
-      <article class="card stat"><div class="statlabel">События</div><div class="statnum">{events}</div><div class="statfoot">Записи в журнале действий</div></article>
+    <p class=subheading>Личное рабочее пространство для поиска площадок, привлечения исполнителей и учёта входящих обращений.</p>
+    <section class=grid>
+      <article class="card stat"><div class=statlabel>Сообщества в каталоге</div><div class=statnum>{groups}</div><div class=statfoot>Площадки для согласованных размещений</div></article>
+      <article class="card stat"><div class=statlabel>Кампании привлечения</div><div class=statnum>{campaigns}</div><div class=statfoot>Разные предложения и источники</div></article>
+      <article class="card stat"><div class=statlabel>Переходы</div><div class=statnum>{clicks}</div><div class=statfoot>Переходы по отслеживаемым ссылкам</div></article>
+      <article class="card stat"><div class=statlabel>Заявки</div><div class=statnum>{leads}</div><div class=statfoot>Люди, которые сами связались с тобой</div></article>
     </section>
-    <div class="sectionhead"><h2>Быстрый запуск</h2><span class="muted">Основные действия</span></div>
-    <section class="card"><div class="actions">
-      <a class="btn" href="/discover">⌕ Найти сообщества</a>
-      <a class="btn secondary" href="/campaigns">＋ Создать кампанию</a>
-      <a class="btn secondary" href="/scheduler">◷ Открыть планировщик</a>
-      <a class="btn ghost" href="/telegram/connect">↗ Подключить Telegram</a>
-    </div></section>
-    <div class="two">
-      <section class="panel"><div class="sectionhead"><h2>Последняя активность</h2><a href="/activity">Вся история →</a></div><div class="scroll"><table><thead><tr><th>Действие</th><th>Детали</th><th>Дата</th></tr></thead><tbody>{rows}</tbody></table></div></section>
-      <section class="panel"><div class="sectionhead"><h2>Подключение Telegram</h2>{tg_tag}</div><p class="muted">{tg_text}</p><p class="muted">Поиск и публикации доступны только в пределах возможностей аккаунта и подтверждённых прав.</p><a class="btn secondary" href="/telegram/connect">Открыть подключение →</a></section>
-    </div>
+    <section class=panel><h2>Начать работу</h2><p class=muted>Укажи Telegram username, создай отдельную ссылку для каждого рекламного источника и размещай объявление только по согласованию с администраторами площадок.</p>
+      <div class=actions><a class=btn href=/leads>Открыть поиск исполнителей</a><a class="btn secondary" href=/leads/list>Входящие заявки</a><a class="btn secondary" href=/groups>Мой каталог групп</a></div>
+    </section>
+    <section class=panel><div class=sectionhead><h2>Последняя активность</h2><a href=/activity>Вся история →</a></div><div class=scroll><table><tr><th>Действие</th><th>Детали</th><th>Дата</th></tr>{rows}</table></div></section>
     """
     return page("Панель управления",body)
 
@@ -230,16 +220,10 @@ def resume_campaign(campaign_id: int, _: bool = Depends(require_admin)):
     return RedirectResponse("/campaigns", 303)
 
 
-from app.scheduler import router as scheduler_router
-app.include_router(scheduler_router)
 
 
-from app.discovery import router as discovery_router
-app.include_router(discovery_router)
 
 
-from app.telegram_web import router as telegram_web_router
-app.include_router(telegram_web_router)
 
 
 from app.leads import router as leads_router
