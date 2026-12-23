@@ -61,7 +61,15 @@ def page(title, body):
 
 
 @app.get("/health")
-def health(): return {"status":"ok","app":"TRAFFIC FINDER","version":"1.0.0"}
+def health():
+    return {
+        "status": "ok",
+        "app": "TRAFFIC FINDER",
+        "version": "1.1.0",
+        "telegram_api_configured": bool(os.getenv("TG_API_ID") and os.getenv("TG_API_HASH")),
+        "telegram_session_configured": bool(os.getenv("TG_SESSION")),
+        "scheduler_worker": bool(_scheduler_task and not _scheduler_task.done()),
+    }
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard():
