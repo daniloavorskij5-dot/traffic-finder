@@ -19,6 +19,9 @@ def init_db():
         CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY, title TEXT NOT NULL, message TEXT NOT NULL, link TEXT DEFAULT '', scheduled_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'scheduled', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS campaign_groups(campaign_id INTEGER NOT NULL, group_id INTEGER NOT NULL, PRIMARY KEY(campaign_id, group_id));
         """)
+        columns = {row[1] for row in c.execute("PRAGMA table_info(groups)").fetchall()}
+        if "posting_allowed" not in columns:
+            c.execute("ALTER TABLE groups ADD COLUMN posting_allowed INTEGER NOT NULL DEFAULT 0")
 init_db()
 
 def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
@@ -143,7 +146,16 @@ def activity():
 @app.get("/settings", response_class=HTMLResponse)
 def settings():
     configured=bool(os.getenv("ADMIN_PASSWORD"))
-    return page("Настройки",f"""<div class=card><h2>Безопасность</h2><p>Администратор: <b>admin</b></p><p>Пароль: {'<span class=tag>задан</span>' if configured else '<span class=tag>не задан</span>'}</p><p class=muted>Для изменения задайте ADMIN_PASSWORD в Render → Environment. Все операции изменения данных защищены HTTP Basic.</p></div><div class=card><h2>Хранение данных</h2><p class=muted>Сейчас используется SQLite. На бесплатном Render файловая система временная: данные могут исчезнуть при перезапуске или новом деплое. Для постоянного хранения нужна внешняя база данных или постоянный диск.</p></div><div class=card><h2>Telegram</h2><p class=muted>Для безопасного подключения нужны Telegram API ID и API Hash, затем отдельная реализация авторизации и защищённого хранения Telethon-сессии. Не вводите API-ключи в публичные поля этой панели.</p></div>""")
+    return page("Настройки",f"""
+    <section class=panel><h2>Доступ к панели</h2><p>Пользователь: <b>admin</b></p>
+    <p>Пароль администратора: {'<span class=tag ok>задан</span>' if configured else '<span class=tag warn>не задан</span>'}</p>
+    <p class=muted>Задай ADMIN_PASSWORD в Render Environment. Не используй пароль от Telegram.</p></section>
+    <section class=panel><h2>Как работает TRAFFIC FINDER 2.0</h2>
+    <ul><li>Telegram API Session не требуется.</li><li>Ссылки кампаний учитывают переходы и открывают личный чат с тобой.</li>
+    <li>Люди сами отправляют сообщение; входящие сообщения Telegram приложение автоматически не читает.</li>
+    <li>Заявки заносятся в CRM вручную.</li><li>Публикуй предложения только с разрешения администратора площадки.</li></ul></section>
+    <section class=panel><h2>Хранение данных</h2><p class=muted>Сейчас используется SQLite. На бесплатном Render локальные файлы могут быть временными и потеряться при пересоздании экземпляра. Делай резервные копии; для постоянного хранения подключи PostgreSQL или постоянный диск.</p></section>
+    """)
 
 @app.exception_handler(404)
 async def not_found(request, exc): return page("Не найдено","<p>Такой страницы нет. <a href='/'>На главную</a></p>")
