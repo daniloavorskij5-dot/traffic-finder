@@ -45,45 +45,61 @@ def connect_page(_: bool = Depends(require_admin)):
 async def send_code(phone: str = Form(...), _: bool = Depends(require_admin)):
     api_id, api_hash = os.getenv("TG_API_ID"), os.getenv("TG_API_HASH")
     if not api_id or not api_hash:
-        raise HTTPException(503, "TG_API_ID and TG_API_HASH must be configured in Render.")
+        return layout("Подключение Telegram", '<section class="card"><p class="warn">В Render не заданы TG_API_ID и TG_API_HASH.</p></section>')
     phone = phone.strip()
     if not phone.startswith("+") or len(phone) < 8:
-        raise HTTPException(400, "Введите номер в международном формате, например +380...")
+        return layout("Подключение Telegram", '<section class="card"><p class="warn">Укажи номер в международном формате, например +380...</p><a href="/telegram/connect">Назад</a></section>')
+    client = None
     try:
         from telethon import TelegramClient
         from telethon.sessions import StringSession
-        client = TelegramClient(StringSession(), int(api_id), api_hash, timeout=20)
+        client = TelegramClient(StringSession(), int(api_id), api_hash, timeout=20, request_retries=1, connection_retries=1)
         await client.connect()
+        if not await client.is_connected():
+            raise RuntimeError("Telegram connection did not establish")
         sent = await client.send_code_request(phone)
         key = secrets.token_urlsafe(24)
         _pending[key] = {"client": client, "phone": phone, "phone_code_hash": sent.phone_code_hash, "created": time.time()}
         for old_key, item in list(_pending.items()):
             if time.time() - item["created"] > 600:
-                try: await item["client"].disconnect()
-                except Exception: pass
+                try:
+                    await item["client"].disconnect()
+                except Exception:
+                    pass
                 _pending.pop(old_key, None)
         return layout("Подтверждение Telegram", f"""
-        <section class="card"><p class="ok">Код отправлен в Telegram.</p>
+        <section class="card"><p class="tag ok">Код запрошен</p>
+        <p class="muted">Проверь Telegram на телефоне и активные сеансы. Код может прийти в приложение Telegram, а не SMS.</p>
         <form method="post" action="/telegram/verify">
           <input type="hidden" name="token" value="{key}">
           <label>Код подтверждения</label><input name="code" required autocomplete="one-time-code">
           <label>Пароль двухэтапной аутентификации (если включён)</label><input name="password" type="password" autocomplete="current-password">
-          <button type="submit">Подтвердить и создать сессию</button>
-        </form><p class="muted">Код не отправляй в этот чат. Незавершённая авторизация автоматически истечёт через 10 минут.</p></section>""")
+          <button type="submit">Подтвердить и подключить</button>
+        </form><p class="muted">Форма действует 10 минут. Не пересылай код никому.</p></section>""")
     except Exception as exc:
-        # Telegram FloodWait is a server-side rate limit; surface the retry delay.
+        if client:
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
         try:
             from telethon.errors import FloodWaitError
             if isinstance(exc, FloodWaitError):
-                wait_seconds = int(getattr(exc, "seconds", 0) or 0)
-                minutes = max(1, (wait_seconds + 59) // 60)
-                raise HTTPException(
-                    429,
-                    f"Telegram временно ограничил отправку кодов. Подожди примерно {minutes} мин. и попробуй один раз. Не нажимай кнопку повторно."
-                )
+                seconds = int(getattr(exc, "seconds", 0) or 0)
+                minutes = max(1, (seconds + 59) // 60)
+                return layout("Telegram временно ограничил запросы", f"""
+                <section class="card"><p class="tag warn">FloodWait</p>
+                <h2>Нужно подождать</h2>
+                <p>Telegram временно ограничил запрос кодов. Подожди примерно <b>{minutes} минут</b>, не нажимай кнопку повторно.</p>
+                <p class="muted">Это ограничение Telegram, приложение не может его обойти.</p>
+                <a class="btn secondary" href="/telegram/connect">Вернуться позже</a></section>""")
         except ImportError:
             pass
-        raise HTTPException(502, f"Не удалось запросить код ({type(exc).__name__}). Проверь номер и Telegram API настройки.")
+        return layout("Не удалось запросить код", f"""
+        <section class="card"><p class="tag warn">Ошибка подключения</p>
+        <p>Telegram вернул ошибку: <b>{html.escape(type(exc).__name__)}</b>.</p>
+        <p class="muted">Проверь TG_API_ID и TG_API_HASH в Render. Не повторяй запрос много раз подряд.</p>
+        <a class="btn secondary" href="/telegram/connect">Назад</a></section>""")
 
 @router.post("/telegram/verify", response_class=HTMLResponse)
 async def verify(token: str = Form(...), code: str = Form(...), password: str = Form(""), _: bool = Depends(require_admin)):
