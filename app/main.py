@@ -30,9 +30,16 @@ def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
     return True
 
 def esc(x): return html.escape(str(x or ""), quote=True)
+from app.ui import page as render_page
+
 def page(title, body):
-    return HTMLResponse(f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)} · TRAFFIC FINDER</title><style>
-    *{{box-sizing:border-box}}body{{margin:0;background:#0b1020;color:#e8edf8;font:15px system-ui, sans-serif}}header{{padding:22px max(5vw,20px);background:#121a30;border-bottom:1px solid #263451;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}}header b{{font-size:20px;letter-spacing:1px}}nav{{display:flex;gap:16px;flex-wrap:wrap}}a{{color:#80b7ff;text-decoration:none}}main{{max-width:1100px;margin:32px auto;padding:0 20px}}.muted{{color:#9aa9c4}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}}.card,form,.panel{{background:#131d34;border:1px solid #283957;border-radius:14px;padding:18px;margin:14px 0}}.num{{font-size:30px;font-weight:700}}input,textarea{{width:100%;padding:11px;margin:7px 0 14px;background:#0b1428;border:1px solid #344765;border-radius:8px;color:white}}button{{background:#3478e5;color:white;border:0;padding:11px 16px;border-radius:8px;cursor:pointer}}.danger{{background:#a63d50}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:11px;border-bottom:1px solid #283957;vertical-align:top}}.scroll{{overflow:auto}}.tag{{display:inline-block;padding:4px 9px;border-radius:20px;background:#203a61;color:#9bc7ff;font-size:12px}}footer{{color:#7585a0;text-align:center;padding:30px}}</style></head><body><header><b>TRAFFIC FINDER</b><nav><a href="/">Обзор</a><a href="/contacts">Контакты</a><a href="/groups">Сообщества</a><a href="/campaigns">Кампании</a><a href="/activity">История</a><a href="/settings">Настройки</a></nav></header><main><h1>{esc(title)}</h1>{body}</main><footer>TRAFFIC FINDER · локальная CRM-панель</footer></body></html>""")
+    active = {
+        "Панель управления": "/", "CRM · Контакты": "/contacts",
+        "Каталог сообществ": "/groups", "История действий": "/activity",
+        "Настройки": "/settings", "Планировщик кампаний": "/campaigns"
+    }.get(title, "")
+    return render_page(title, body, active)
+
 
 @app.get("/health")
 def health(): return {"status":"ok","app":"TRAFFIC FINDER","version":"1.0.0"}
@@ -43,9 +50,36 @@ def dashboard():
         contacts=c.execute("select count(*) from contacts").fetchone()[0]
         groups=c.execute("select count(*) from groups").fetchone()[0]
         events=c.execute("select count(*) from activity").fetchone()[0]
+        campaigns=c.execute("select count(*) from campaigns").fetchone()[0]
         recent=c.execute("select action,details,created_at from activity order by id desc limit 6").fetchall()
-    rows="".join(f"<tr><td>{esc(a)}</td><td>{esc(d)}</td><td>{esc(t)}</td></tr>" for a,d,t in recent) or "<tr><td colspan=3 class=muted>Пока нет событий</td></tr>"
-    return page("Панель управления",f"""<p class=muted>Управление каталогом сообществ и CRM-контактами.</p><div class=grid><div class=card><div class=muted>Контакты</div><div class=num>{contacts}</div></div><div class=card><div class=muted>Сообщества</div><div class=num>{groups}</div></div><div class=card><div class=muted>События</div><div class=num>{events}</div></div></div><section class=card><h2>Последняя активность</h2><div class=scroll><table><tr><th>Действие</th><th>Детали</th><th>Дата</th></tr>{rows}</table></div></section><section class=card><h2>Telegram</h2><span class=tag>Подключение не настроено</span><p class=muted>Авторизация Telethon и проверка прав публикации должны быть настроены отдельно. Эта версия не отправляет сообщения и не выполняет массовые рассылки.</p></section>""")
+    tg_ready=bool(os.getenv("TG_API_ID") and os.getenv("TG_API_HASH") and os.getenv("TG_SESSION"))
+    rows="".join(f"<tr><td>{esc(a)}</td><td>{esc(d)}</td><td>{esc(t)}</td></tr>" for a,d,t in recent)
+    if not rows:
+        rows="<tr><td colspan=3><div class=empty>Пока нет действий. Начни с поиска сообществ или подключения Telegram.</div></td></tr>"
+    tg_tag='<span class="tag ok">Подключён</span>' if tg_ready else '<span class="tag warn">Требует настройки</span>'
+    tg_text="Telegram-сессия и API credentials настроены." if tg_ready else "Подключи Telegram, чтобы включить поиск от своего аккаунта и синхронизацию."
+    body=f"""
+    <p class="subheading">Центр управления Telegram-сообществами, контактами и рекламными кампаниями.</p>
+    <section class="grid">
+      <article class="card stat"><div class="statlabel">Сообщества в каталоге</div><div class="statnum">{groups}</div><div class="statfoot">Сохранённые группы и каналы</div></article>
+      <article class="card stat"><div class="statlabel">CRM-контакты</div><div class="statnum">{contacts}</div><div class="statfoot">Ваши рабочие контакты</div></article>
+      <article class="card stat"><div class="statlabel">Кампании</div><div class="statnum">{campaigns}</div><div class="statfoot">Созданные кампании</div></article>
+      <article class="card stat"><div class="statlabel">События</div><div class="statnum">{events}</div><div class="statfoot">Записи в журнале действий</div></article>
+    </section>
+    <div class="sectionhead"><h2>Быстрый запуск</h2><span class="muted">Основные действия</span></div>
+    <section class="card"><div class="actions">
+      <a class="btn" href="/discover">⌕ Найти сообщества</a>
+      <a class="btn secondary" href="/campaigns">＋ Создать кампанию</a>
+      <a class="btn secondary" href="/scheduler">◷ Открыть планировщик</a>
+      <a class="btn ghost" href="/telegram/connect">↗ Подключить Telegram</a>
+    </div></section>
+    <div class="two">
+      <section class="panel"><div class="sectionhead"><h2>Последняя активность</h2><a href="/activity">Вся история →</a></div><div class="scroll"><table><thead><tr><th>Действие</th><th>Детали</th><th>Дата</th></tr></thead><tbody>{rows}</tbody></table></div></section>
+      <section class="panel"><div class="sectionhead"><h2>Подключение Telegram</h2>{tg_tag}</div><p class="muted">{tg_text}</p><p class="muted">Поиск и публикации доступны только в пределах возможностей аккаунта и подтверждённых прав.</p><a class="btn secondary" href="/telegram/connect">Открыть подключение →</a></section>
+    </div>
+    """
+    return page("Панель управления",body)
+
 
 @app.get("/contacts", response_class=HTMLResponse)
 def contacts():
