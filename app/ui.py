@@ -21,7 +21,7 @@ footer{padding:20px 0;color:#60718e;font-size:12px}
 @media(max-width:760px){.app{display:block}.sidebar{position:static;padding:13px 14px;border-right:0;border-bottom:1px solid var(--line);gap:12px}.brand{padding:0 4px}.navlabel,.sidebottom{display:none}.nav{display:flex;overflow:auto;padding-bottom:3px}.nav a{white-space:nowrap;padding:9px 11px;font-size:13px}.nav .ico{display:none}.topbar{height:54px;padding:0 18px}.content{padding-top:24px}.grid{gap:10px}.card,.panel{padding:15px}.statnum{font-size:27px}}
 @media(max-width:420px){.grid{grid-template-columns:1fr 1fr}.statnum{font-size:24px}.actions .btn{width:100%}}
 """
-NAV=[("/", "⌂","Обзор"),("/discover","⌕","Поиск сообществ"),("/groups","◈","Мои сообщества"),("/contacts","♙","Контакты"),("/campaigns","▣","Кампании"),("/scheduler","◷","Планировщик"),("/activity","≋","История"),("/settings","⚙","Настройки"),("/telegram/connect","↗","Telegram")]
+NAV=[("/", "⌂","Обзор"),("/leads","◎","Поиск исполнителей"),("/leads/list","♙","Заявки"),("/discover","⌕","Каталог групп"),("/groups","◈","Сообщества"),("/campaigns","▣","Кампании"),("/activity","≋","История"),("/settings","⚙","Настройки")]
 
 def page(title, body, active=None):
     links="".join(f'<a class="{"active" if href==(active or "") else ""}" href="{href}"><span class="ico">{ico}</span>{label}</a>' for href,ico,label in NAV)
