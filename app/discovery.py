@@ -6,6 +6,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from app.ui import page as render_page
 
 DB = os.getenv("DATABASE_PATH", "traffic_finder.db")
 router = APIRouter()
@@ -127,16 +128,7 @@ async def discover(q: str = "", local: str = "", error: str = ""):
         if telegram_configured()
         else "<p class=warn>Для глобального поиска подключи Telegram API: TG_API_ID, TG_API_HASH и TG_SESSION в Render → Environment.</p>"
     )
-    return HTMLResponse(f"""<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Поиск чатов · TRAFFIC FINDER</title>
-<style>
-body{{background:#0b1020;color:#e8edf8;font:16px system-ui;max-width:1100px;margin:30px auto;padding:0 20px}}
-section,form.panel{{background:#131d34;padding:20px;border-radius:14px;margin:16px 0}}
-input{{box-sizing:border-box;padding:11px;margin:8px 0;background:#0b1428;color:white;border:1px solid #344765;border-radius:7px}}
-input[type=text]{{width:min(100%,600px)}}button{{background:#3478e5;color:white;border:0;padding:11px 16px;border-radius:7px;cursor:pointer}}
-a{{color:#80b7ff}}table{{width:100%;border-collapse:collapse}}td,th{{padding:10px;border-bottom:1px solid #344765;text-align:left;vertical-align:top}}
-.ok{{color:#82d6a4}}.warn,.err{{color:#ffbd75}}.muted{{color:#9aa9c4}}.scroll{{overflow:auto}}
-</style>
-<h1>Автоматический поиск Telegram-групп</h1>
+    return render_page("Поиск сообществ", f"""<h1>Автоматический поиск Telegram-групп</h1>
 <p class=muted>Поиск публичных групп и каналов через Telegram API. Никакого автоматического вступления или отправки сообщений.</p>
 {status}
 {f"<p class=err>{esc(search_error)}</p>" if search_error else ""}
@@ -150,7 +142,7 @@ a{{color:#80b7ff}}table{{width:100%;border-collapse:collapse}}td,th{{padding:10p
 <form method=get action=/discover><label>Фильтр по сохранённым чатам</label><br><input type=text name=local value="{esc(local)}" placeholder="тема или название"><button>Фильтровать каталог</button></form>
 <div class=scroll><table><tr><th>Название</th><th>Тематика</th><th>Ссылка</th><th>Разрешение на рекламу</th></tr>{saved_rows}</table></div>
 <p class=muted>Добавление в каталог не даёт права публиковать рекламу. Разрешение администратора группы нужно подтвердить отдельно.</p></section>
-<p><a href="/">На главную</a> · <a href="/scheduler">Планировщик</a></p></html>""")
+<p><a href="/">На главную</a> · <a href="/scheduler">Планировщик</a></p>""", "/discover")
 
 
 @router.post("/discover/import")
