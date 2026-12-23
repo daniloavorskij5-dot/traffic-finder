@@ -68,7 +68,7 @@ async def _send_batch(client, posts):
             continue
         text = post["message"]
         if post.get("link"):
-            text = text.rstrip() + "\\n" + post["link"].strip()
+            text = text.rstrip() + "\n" + post["link"].strip()
         try:
             await client.send_message("@" + target, text, link_preview=True)
             _mark(post["id"], "sent")
