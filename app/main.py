@@ -103,15 +103,31 @@ def delete_contact(item_id:int, _:bool=Depends(require_admin)):
 
 @app.get("/groups", response_class=HTMLResponse)
 def groups():
-    with sqlite3.connect(DB) as c: data=c.execute("select id,title,link,topic,notes from groups order by id desc").fetchall()
-    rows="".join(f"<tr><td>{i}</td><td>{esc(t)}</td><td><a href='{esc(l)}' target=_blank rel=noopener>{esc(l)}</a></td><td>{esc(topic)}</td><td>{esc(note)}</td><td><form method=post action=/groups/{i}/delete><button class=danger>Удалить</button></form></td></tr>" for i,t,l,topic,note in data) or "<tr><td colspan=6 class=muted>Добавьте первое сообщество</td></tr>"
-    return page("Каталог сообществ",f"""<form method=post action=/groups><h2>Добавить сообщество</h2><label>Название</label><input name=title required maxlength=160><label>Ссылка</label><input name=link placeholder=https://t.me/... maxlength=300><label>Тематика</label><input name=topic maxlength=120><label>Заметки</label><textarea name=notes rows=2 maxlength=2000></textarea><button>Добавить</button></form><div class=panel><div class=scroll><table><tr><th>ID</th><th>Название</th><th>Ссылка</th><th>Тематика</th><th>Заметки</th><th></th></tr>{rows}</table></div></div>""")
+    with sqlite3.connect(DB) as c:
+        data=c.execute("select id,title,link,topic,notes,coalesce(posting_allowed,0) from groups order by id desc").fetchall()
+    rows="".join(
+        f"<tr><td>{i}</td><td>{esc(t)}</td><td><a href='{esc(l)}' target=_blank rel=noopener>{esc(l)}</a></td><td>{esc(topic)}</td><td>{esc(note)}</td><td>{'<span class=tag ok>Разрешено</span>' if allowed else '<span class=tag warn>Нет разрешения</span>'}<form method=post action=/groups/{i}/permission><button class=secondary>{'Снять разрешение' if allowed else 'Подтвердить разрешение'}</button></form></td><td><form method=post action=/groups/{i}/delete><button class=danger>Удалить</button></form></td></tr>"
+        for i,t,l,topic,note,allowed in data
+    ) or "<tr><td colspan=7 class=muted>Добавьте первое сообщество</td></tr>"
+    return page("Каталог сообществ",f"""<p class=subheading>Разрешение подтверждай только после согласия администратора группы.</p><form class=panel method=post action=/groups><h2>Добавить сообщество</h2><label>Название</label><input name=title required maxlength=160><label>Ссылка</label><input name=link placeholder=https://t.me/... maxlength=300><label>Тематика</label><input name=topic maxlength=120><label>Заметки</label><textarea name=notes rows=2 maxlength=2000></textarea><button>Добавить</button></form><div class=panel><div class=scroll><table><tr><th>ID</th><th>Название</th><th>Ссылка</th><th>Тематика</th><th>Заметки</th><th>Разрешение</th><th></th></tr>{rows}</table></div></div>""")
+
 
 @app.post("/groups")
 def add_group(title:str=Form(...), link:str=Form(""), topic:str=Form(""), notes:str=Form(""), _:bool=Depends(require_admin)):
     with sqlite3.connect(DB) as c:
         c.execute("insert into groups(title,link,topic,notes) values(?,?,?,?)",(title.strip(),link.strip(),topic.strip(),notes.strip()))
         c.execute("insert into activity(action,details) values(?,?)",("Сообщество добавлено",title.strip()))
+    return RedirectResponse("/groups",303)
+
+@app.post("/groups/{item_id}/permission")
+def toggle_group_permission(item_id:int, _:bool=Depends(require_admin)):
+    with sqlite3.connect(DB) as c:
+        row=c.execute("select coalesce(posting_allowed,0),title from groups where id=?",(item_id,)).fetchone()
+        if not row:
+            raise HTTPException(404,"Сообщество не найдено.")
+        new_value=0 if row[0] else 1
+        c.execute("update groups set posting_allowed=? where id=?",(new_value,item_id))
+        c.execute("insert into activity(action,details) values(?,?)",("Разрешение на публикацию подтверждено" if new_value else "Разрешение на публикацию снято",row[1]))
     return RedirectResponse("/groups",303)
 
 @app.post("/groups/{item_id}/delete")
