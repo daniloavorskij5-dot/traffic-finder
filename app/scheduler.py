@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, Form, HTTPException, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from app.ui import page as render_page
 
 DB=os.getenv('DATABASE_PATH','traffic_finder.db')
 router=APIRouter()
@@ -24,7 +25,22 @@ def page(_:bool=Depends(admin)):
         posts=db.execute('SELECT id,group_title,scheduled_at,status FROM scheduled_posts ORDER BY scheduled_at,id LIMIT 500').fetchall()
     opts=''.join(f"<label><input type=checkbox name=group_ids value='{i}'> {esc(t)}</label><br>" for i,t in chats) or 'Сначала добавьте чаты в разделе Сообщества.'
     rows=''.join(f'<tr><td>{i}</td><td>{esc(t)}</td><td>{esc(w)}</td><td>{esc(s)}</td></tr>' for i,t,w,s in posts) or '<tr><td colspan=4>Очередь пуста</td></tr>'
-    return HTMLResponse(f"""<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>TRAFFIC FINDER — очередь</title><style>body{{background:#0b1020;color:#e8edf8;font:16px system-ui;max-width:1000px;margin:35px auto;padding:0 20px}}section,form{{background:#131d34;padding:20px;border-radius:14px;margin:16px 0}}input,textarea{{display:block;width:100%;box-sizing:border-box;padding:10px;margin:8px 0 15px;background:#0b1428;color:white;border:1px solid #344765}}input[type=checkbox]{{display:inline;width:auto}}button{{background:#3478e5;color:white;border:0;padding:12px 18px}}a{{color:#80b7ff}}table{{width:100%}}td,th{{padding:9px;border-bottom:1px solid #344765;text-align:left}}</style><h1>TRAFFIC FINDER · очередь публикаций</h1><p>Планирует отдельное время для каждого выбранного чата. Это пока очередь расписания; фактическая отправка включится после Telegram-подключения и проверки прав.</p><p><a href='/'>Обзор</a> · <a href='/groups'>Чаты</a></p><form method=post><h2>Новая очередь</h2>Текст<textarea name=message required maxlength=10000></textarea>Ссылка<input name=link>Первая публикация<input type=datetime-local name=first_at required>Интервал между чатами, минут<input type=number name=interval_minutes min=1 max=10080 value=15 required><h3>Выберите до 100 чатов</h3>{opts}<button>Создать расписание</button></form><section><h2>Запланированные публикации</h2><table><tr><th>ID</th><th>Чат</th><th>Время</th><th>Статус</th></tr>{rows}</table></section></html>""")
+    body=f"""
+    <p class="subheading">План публикаций по выбранным сообществам. В очередь попадают только чаты с подтверждённым разрешением.</p>
+    <div class="two">
+      <form class="panel" method="post"><h2>Новая очередь</h2>
+        <label>Текст публикации</label><textarea name="message" required maxlength="10000" rows="6"></textarea>
+        <label>Ссылка (необязательно)</label><input name="link" placeholder="https://...">
+        <label>Дата и время первой публикации</label><input type="datetime-local" name="first_at" required>
+        <label>Интервал между чатами, минут</label><input type="number" name="interval_minutes" min="1" max="10080" value="15" required>
+        <h3>Разрешённые чаты</h3><div class="card" style="max-height:260px;overflow:auto">{opts}</div>
+        <button type="submit">Создать расписание</button>
+      </form>
+      <section class="panel"><h2>Перед запуском</h2><p class="muted">Сначала подключи Telegram и проверь разрешения на публикацию. Само создание очереди не отправляет сообщения.</p><span class="tag warn">Отправка пока не активирована</span></section>
+    </div>
+    <section class="panel"><div class="sectionhead"><h2>Очередь публикаций</h2><span class="tag">{len(posts)} записей</span></div><div class="scroll"><table><tr><th>ID</th><th>Сообщество</th><th>Время</th><th>Статус</th></tr>{rows}</table></div></section>
+    """
+    return render_page("Планировщик",body,"/scheduler")
 @router.post('/scheduler')
 def create(message:str=Form(...),link:str=Form(''),first_at:str=Form(...),interval_minutes:int=Form(15),group_ids:list[int]=Form([]),_:bool=Depends(admin)):
     if not message.strip() or not group_ids or len(group_ids)>100: raise HTTPException(400,'Нужен текст и от 1 до 100 чатов.')
