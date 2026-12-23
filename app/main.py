@@ -175,3 +175,7 @@ def resume_campaign(campaign_id: int, _: bool = Depends(require_admin)):
 
 from app.scheduler import router as scheduler_router
 app.include_router(scheduler_router)
+
+
+from app.discovery import router as discovery_router
+app.include_router(discovery_router)
