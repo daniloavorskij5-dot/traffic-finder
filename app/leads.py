@@ -154,7 +154,8 @@ def campaign_redirect(code: str, request: Request):
             raise HTTPException(404, "Ссылка кампании не найдена или отключена.")
         c.execute("INSERT INTO lead_clicks(campaign_id,user_agent) VALUES(?,?)",
                   (campaign["id"], (request.headers.get("user-agent") or "")[:300]))
-    text = quote("Здравствуйте! Интересует ваше предложение о сотрудничестве.")
+    message = "Здравствуйте! Интересует предложение: " + campaign["offer"][:700]
+    text = quote(message)
     return RedirectResponse(f"https://t.me/{campaign['telegram_username']}?text={text}", 302)
 
 @router.get("/leads/list", response_class=HTMLResponse)
