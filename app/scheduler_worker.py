@@ -7,7 +7,7 @@ import asyncio
 import logging
 import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 
 log = logging.getLogger("traffic_finder.scheduler")
 DB = os.getenv("DATABASE_PATH", "traffic_finder.db")
@@ -31,7 +31,7 @@ def _ensure_columns():
 
 
 def _claim_due():
-    now = datetime.now().astimezone().replace(tzinfo=None).isoformat(timespec="seconds")
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with _connect() as db:
         rows = db.execute("""
             SELECT p.id,p.group_id,p.message,p.link,g.link AS group_link,g.title AS group_title
