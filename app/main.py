@@ -8,25 +8,6 @@ from starlette.middleware.sessions import SessionMiddleware
 
 DB = os.getenv("DATABASE_PATH", "traffic_finder.db")
 app = FastAPI(title="TRAFFIC FINDER", version="1.1.0")
-_scheduler_task = None
-
-@app.on_event("startup")
-async def start_background_scheduler():
-    global _scheduler_task
-    from app.scheduler_worker import scheduler_loop
-    if _scheduler_task is None or _scheduler_task.done():
-        _scheduler_task = asyncio.create_task(scheduler_loop())
-
-@app.on_event("shutdown")
-async def stop_background_scheduler():
-    global _scheduler_task
-    if _scheduler_task and not _scheduler_task.done():
-        _scheduler_task.cancel()
-        try:
-            await _scheduler_task
-        except asyncio.CancelledError:
-            pass
-    _scheduler_task = None
 security = HTTPBasic()
 
 def init_db():
@@ -65,10 +46,9 @@ def health():
     return {
         "status": "ok",
         "app": "TRAFFIC FINDER",
-        "version": "1.1.0",
-        "telegram_api_configured": bool(os.getenv("TG_API_ID") and os.getenv("TG_API_HASH")),
-        "telegram_session_configured": bool(os.getenv("TG_SESSION")),
-        "scheduler_worker": bool(_scheduler_task and not _scheduler_task.done()),
+        "version": "2.0.0",
+        "lead_workspace": True,
+        "telegram_session_required": False,
     }
 
 @app.get("/", response_class=HTMLResponse)
@@ -260,3 +240,7 @@ app.include_router(discovery_router)
 
 from app.telegram_web import router as telegram_web_router
 app.include_router(telegram_web_router)
+
+
+from app.leads import router as leads_router
+app.include_router(leads_router)
