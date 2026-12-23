@@ -171,3 +171,7 @@ def resume_campaign(campaign_id: int, _: bool = Depends(require_admin)):
         c.execute("update campaigns set status='scheduled' where id=? and status='paused'", (campaign_id,))
         c.execute("insert into activity(action,details) values(?,?)", ("Кампания возобновлена", str(campaign_id)))
     return RedirectResponse("/campaigns", 303)
+
+
+from app.scheduler import router as scheduler_router
+app.include_router(scheduler_router)
