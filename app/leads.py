@@ -4,7 +4,7 @@ import html
 import sqlite3
 import secrets
 import string
-from datetime import datetime, timezone
+from contextlib import contextmanager
 from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -26,11 +26,19 @@ def admin(c: HTTPBasicCredentials = Depends(security)):
 def esc(value):
     return html.escape(str(value or ""), quote=True)
 
+@contextmanager
 def db():
     conn = sqlite3.connect(DB, timeout=20)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=20000")
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 def init():
     with db() as c:
