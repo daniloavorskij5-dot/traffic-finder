@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 import secrets
+import logging
+logger = logging.getLogger(__name__)
 from app.ui import page as render_page
 
 router = APIRouter()
@@ -77,11 +79,12 @@ async def send_code(phone: str = Form(...), _: bool = Depends(require_admin)):
           <button type="submit">Подтвердить и подключить</button>
         </form><p class="muted">Форма действует 10 минут. Не пересылай код никому.</p></section>""")
     except Exception as exc:
+        logger.exception("Telegram send-code request failed (%s)", type(exc).__name__)
         if client:
             try:
                 await client.disconnect()
             except Exception:
-                pass
+                logger.exception("Telegram client disconnect failed")
         try:
             from telethon.errors import FloodWaitError
             if isinstance(exc, FloodWaitError):
@@ -98,7 +101,8 @@ async def send_code(phone: str = Form(...), _: bool = Depends(require_admin)):
         return layout("Не удалось запросить код", f"""
         <section class="card"><p class="tag warn">Ошибка подключения</p>
         <p>Telegram вернул ошибку: <b>{html.escape(type(exc).__name__)}</b>.</p>
-        <p class="muted">Проверь TG_API_ID и TG_API_HASH в Render. Не повторяй запрос много раз подряд.</p>
+        <p class="muted">Техническая причина: {html.escape(str(exc)[:220]) or "подробности доступны в журнале сервера"}.</p>
+        <p class="muted">Проверь формат TG_API_ID и TG_API_HASH в Render. Не повторяй запрос много раз подряд.</p>
         <a class="btn secondary" href="/telegram/connect">Назад</a></section>""")
 
 @router.post("/telegram/verify", response_class=HTMLResponse)
