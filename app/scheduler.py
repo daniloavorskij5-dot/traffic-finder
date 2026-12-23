@@ -20,7 +20,7 @@ def esc(x):
 @router.get('/scheduler',response_class=HTMLResponse)
 def page(_:bool=Depends(admin)):
     with sqlite3.connect(DB) as db:
-        chats=db.execute('SELECT id,title FROM groups ORDER BY title').fetchall()
+        chats=db.execute('SELECT id,title FROM groups WHERE posting_allowed=1 ORDER BY title').fetchall()
         posts=db.execute('SELECT id,group_title,scheduled_at,status FROM scheduled_posts ORDER BY scheduled_at,id LIMIT 500').fetchall()
     opts=''.join(f"<label><input type=checkbox name=group_ids value='{i}'> {esc(t)}</label><br>" for i,t in chats) or 'Сначала добавьте чаты в разделе Сообщества.'
     rows=''.join(f'<tr><td>{i}</td><td>{esc(t)}</td><td>{esc(w)}</td><td>{esc(s)}</td></tr>' for i,t,w,s in posts) or '<tr><td colspan=4>Очередь пуста</td></tr>'
@@ -34,7 +34,7 @@ def create(message:str=Form(...),link:str=Form(''),first_at:str=Form(...),interv
     if start<=datetime.now(): raise HTTPException(400,'Укажите время в будущем.')
     marks=','.join('?' for _ in group_ids)
     with sqlite3.connect(DB) as db:
-        chats=db.execute(f'SELECT id,title FROM groups WHERE id IN ({marks})',group_ids).fetchall()
+        chats=db.execute(f'SELECT id,title FROM groups WHERE posting_allowed=1 AND id IN ({marks})',group_ids).fetchall()
         if len(chats)!=len(set(group_ids)): raise HTTPException(400,'Проверьте выбранные чаты.')
         batch=uuid.uuid4().hex
         for n,(gid,title) in enumerate(sorted(chats,key=lambda x:x[1].lower())):
