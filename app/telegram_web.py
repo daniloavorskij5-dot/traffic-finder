@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 import secrets
+from app.ui import page as render_page
 
 router = APIRouter()
 security = HTTPBasic()
@@ -21,14 +22,7 @@ def require_admin(c: HTTPBasicCredentials = Depends(security)):
     return True
 
 def layout(title, body):
-    return HTMLResponse(f"""<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)} · TRAFFIC FINDER</title>
-<style>
-body{{background:#0b1020;color:#e8edf8;font:16px system-ui;max-width:850px;margin:35px auto;padding:0 20px}}
-.card{{background:#131d34;border:1px solid #283957;padding:22px;border-radius:14px;margin:18px 0}}
-input,textarea{{box-sizing:border-box;width:100%;padding:12px;margin:8px 0 16px;background:#0b1428;color:white;border:1px solid #344765;border-radius:8px}}
-button{{background:#3478e5;color:white;border:0;padding:12px 18px;border-radius:8px;cursor:pointer}}
-a{{color:#80b7ff}}.muted{{color:#9aa9c4}}.warn{{color:#ffbd75}}.ok{{color:#82d6a4}}
-</style><h1>Подключение Telegram</h1>{body}<p><a href="/">На главную</a></p></html>""")
+    return render_page(title, body, "/telegram/connect")
 
 @router.get("/telegram/connect", response_class=HTMLResponse)
 def connect_page(_: bool = Depends(require_admin)):
