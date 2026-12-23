@@ -77,6 +77,18 @@ async def send_code(phone: str = Form(...), _: bool = Depends(require_admin)):
           <button type="submit">Подтвердить и создать сессию</button>
         </form><p class="muted">Код не отправляй в этот чат. Незавершённая авторизация автоматически истечёт через 10 минут.</p></section>""")
     except Exception as exc:
+        # Telegram FloodWait is a server-side rate limit; surface the retry delay.
+        try:
+            from telethon.errors import FloodWaitError
+            if isinstance(exc, FloodWaitError):
+                wait_seconds = int(getattr(exc, "seconds", 0) or 0)
+                minutes = max(1, (wait_seconds + 59) // 60)
+                raise HTTPException(
+                    429,
+                    f"Telegram временно ограничил отправку кодов. Подожди примерно {minutes} мин. и попробуй один раз. Не нажимай кнопку повторно."
+                )
+        except ImportError:
+            pass
         raise HTTPException(502, f"Не удалось запросить код ({type(exc).__name__}). Проверь номер и Telegram API настройки.")
 
 @router.post("/telegram/verify", response_class=HTMLResponse)
