@@ -1,5 +1,6 @@
 import os, sqlite3, secrets, uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, Form, HTTPException, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -45,16 +46,21 @@ def page(_:bool=Depends(admin)):
 def create(message:str=Form(...),link:str=Form(''),first_at:str=Form(...),interval_minutes:int=Form(15),group_ids:list[int]=Form([]),_:bool=Depends(admin)):
     if not message.strip() or not group_ids or len(group_ids)>100: raise HTTPException(400,'Нужен текст и от 1 до 100 чатов.')
     if interval_minutes<1 or interval_minutes>10080: raise HTTPException(400,'Интервал должен быть от 1 до 10080 минут.')
-    try: start=datetime.fromisoformat(first_at)
-    except ValueError: raise HTTPException(400,'Некорректное время.')
-    if start<=datetime.now(): raise HTTPException(400,'Укажите время в будущем.')
+    try:
+        local_zone=ZoneInfo(os.getenv("APP_TIMEZONE","Europe/Kyiv"))
+        start=datetime.fromisoformat(first_at).replace(tzinfo=local_zone)
+    except Exception:
+        raise HTTPException(400,'Некорректное время или часовой пояс.')
+    if start<=datetime.now(timezone.utc):
+        raise HTTPException(400,'Укажите время в будущем.')
+    start_utc=start.astimezone(timezone.utc)
     marks=','.join('?' for _ in group_ids)
     with sqlite3.connect(DB) as db:
         chats=db.execute(f'SELECT id,title FROM groups WHERE posting_allowed=1 AND id IN ({marks})',group_ids).fetchall()
         if len(chats)!=len(set(group_ids)): raise HTTPException(400,'Проверьте выбранные чаты.')
         batch=uuid.uuid4().hex
         for n,(gid,title) in enumerate(sorted(chats,key=lambda x:x[1].lower())):
-            when=(start+timedelta(minutes=interval_minutes*n)).isoformat(timespec='minutes')
+            when=(start_utc+timedelta(minutes=interval_minutes*n)).isoformat(timespec='seconds')
             db.execute('INSERT INTO scheduled_posts(batch_id,group_id,group_title,message,link,scheduled_at,status) VALUES(?,?,?,?,?,?,?)',(batch,gid,title,message.strip(),link.strip(),when,'queued'))
         db.execute('INSERT INTO activity(action,details) VALUES(?,?)',('Очередь публикаций создана',f'{len(chats)} чатов; интервал {interval_minutes} мин'))
     return RedirectResponse('/scheduler',303)
