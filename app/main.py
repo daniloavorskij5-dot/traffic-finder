@@ -7,7 +7,26 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from starlette.middleware.sessions import SessionMiddleware
 
 DB = os.getenv("DATABASE_PATH", "traffic_finder.db")
-app = FastAPI(title="TRAFFIC FINDER", version="1.1.0")\n_scheduler_task = None\n\n@app.on_event("startup")\nasync def start_background_scheduler():\n    global _scheduler_task\n    from app.scheduler_worker import scheduler_loop\n    if _scheduler_task is None or _scheduler_task.done():\n        _scheduler_task = asyncio.create_task(scheduler_loop())\n\n@app.on_event("shutdown")\nasync def stop_background_scheduler():\n    global _scheduler_task\n    if _scheduler_task and not _scheduler_task.done():\n        _scheduler_task.cancel()\n        try:\n            await _scheduler_task\n        except asyncio.CancelledError:\n            pass\n    _scheduler_task = None
+app = FastAPI(title="TRAFFIC FINDER", version="1.1.0")
+_scheduler_task = None
+
+@app.on_event("startup")
+async def start_background_scheduler():
+    global _scheduler_task
+    from app.scheduler_worker import scheduler_loop
+    if _scheduler_task is None or _scheduler_task.done():
+        _scheduler_task = asyncio.create_task(scheduler_loop())
+
+@app.on_event("shutdown")
+async def stop_background_scheduler():
+    global _scheduler_task
+    if _scheduler_task and not _scheduler_task.done():
+        _scheduler_task.cancel()
+        try:
+            await _scheduler_task
+        except asyncio.CancelledError:
+            pass
+    _scheduler_task = None
 security = HTTPBasic()
 
 def init_db():
