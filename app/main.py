@@ -1,4 +1,5 @@
 import os, sqlite3, secrets, html
+from datetime import datetime
 from contextlib import contextmanager
 from fastapi import FastAPI, Form, Depends, HTTPException, status
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -15,6 +16,8 @@ def init_db():
         CREATE TABLE IF NOT EXISTS contacts(id INTEGER PRIMARY KEY, name TEXT NOT NULL, username TEXT DEFAULT '', notes TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS groups(id INTEGER PRIMARY KEY, title TEXT NOT NULL, link TEXT DEFAULT '', topic TEXT DEFAULT '', notes TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS activity(id INTEGER PRIMARY KEY, action TEXT NOT NULL, details TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS campaigns(id INTEGER PRIMARY KEY, title TEXT NOT NULL, message TEXT NOT NULL, link TEXT DEFAULT '', scheduled_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'scheduled', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS campaign_groups(campaign_id INTEGER NOT NULL, group_id INTEGER NOT NULL, PRIMARY KEY(campaign_id, group_id));
         """)
 init_db()
 
@@ -29,7 +32,7 @@ def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
 def esc(x): return html.escape(str(x or ""), quote=True)
 def page(title, body):
     return HTMLResponse(f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)} · TRAFFIC FINDER</title><style>
-    *{{box-sizing:border-box}}body{{margin:0;background:#0b1020;color:#e8edf8;font:15px system-ui, sans-serif}}header{{padding:22px max(5vw,20px);background:#121a30;border-bottom:1px solid #263451;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}}header b{{font-size:20px;letter-spacing:1px}}nav{{display:flex;gap:16px;flex-wrap:wrap}}a{{color:#80b7ff;text-decoration:none}}main{{max-width:1100px;margin:32px auto;padding:0 20px}}.muted{{color:#9aa9c4}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}}.card,form,.panel{{background:#131d34;border:1px solid #283957;border-radius:14px;padding:18px;margin:14px 0}}.num{{font-size:30px;font-weight:700}}input,textarea{{width:100%;padding:11px;margin:7px 0 14px;background:#0b1428;border:1px solid #344765;border-radius:8px;color:white}}button{{background:#3478e5;color:white;border:0;padding:11px 16px;border-radius:8px;cursor:pointer}}.danger{{background:#a63d50}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:11px;border-bottom:1px solid #283957;vertical-align:top}}.scroll{{overflow:auto}}.tag{{display:inline-block;padding:4px 9px;border-radius:20px;background:#203a61;color:#9bc7ff;font-size:12px}}footer{{color:#7585a0;text-align:center;padding:30px}}</style></head><body><header><b>TRAFFIC FINDER</b><nav><a href="/">Обзор</a><a href="/contacts">Контакты</a><a href="/groups">Сообщества</a><a href="/activity">История</a><a href="/settings">Настройки</a></nav></header><main><h1>{esc(title)}</h1>{body}</main><footer>TRAFFIC FINDER · локальная CRM-панель</footer></body></html>""")
+    *{{box-sizing:border-box}}body{{margin:0;background:#0b1020;color:#e8edf8;font:15px system-ui, sans-serif}}header{{padding:22px max(5vw,20px);background:#121a30;border-bottom:1px solid #263451;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}}header b{{font-size:20px;letter-spacing:1px}}nav{{display:flex;gap:16px;flex-wrap:wrap}}a{{color:#80b7ff;text-decoration:none}}main{{max-width:1100px;margin:32px auto;padding:0 20px}}.muted{{color:#9aa9c4}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}}.card,form,.panel{{background:#131d34;border:1px solid #283957;border-radius:14px;padding:18px;margin:14px 0}}.num{{font-size:30px;font-weight:700}}input,textarea{{width:100%;padding:11px;margin:7px 0 14px;background:#0b1428;border:1px solid #344765;border-radius:8px;color:white}}button{{background:#3478e5;color:white;border:0;padding:11px 16px;border-radius:8px;cursor:pointer}}.danger{{background:#a63d50}}table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:11px;border-bottom:1px solid #283957;vertical-align:top}}.scroll{{overflow:auto}}.tag{{display:inline-block;padding:4px 9px;border-radius:20px;background:#203a61;color:#9bc7ff;font-size:12px}}footer{{color:#7585a0;text-align:center;padding:30px}}</style></head><body><header><b>TRAFFIC FINDER</b><nav><a href="/">Обзор</a><a href="/contacts">Контакты</a><a href="/groups">Сообщества</a><a href="/campaigns">Кампании</a><a href="/activity">История</a><a href="/settings">Настройки</a></nav></header><main><h1>{esc(title)}</h1>{body}</main><footer>TRAFFIC FINDER · локальная CRM-панель</footer></body></html>""")
 
 @app.get("/health")
 def health(): return {"status":"ok","app":"TRAFFIC FINDER","version":"1.0.0"}
@@ -97,3 +100,74 @@ def settings():
 
 @app.exception_handler(404)
 async def not_found(request, exc): return page("Не найдено","<p>Такой страницы нет. <a href='/'>На главную</a></p>")
+
+
+@app.get("/campaigns", response_class=HTMLResponse)
+def campaigns():
+    with sqlite3.connect(DB) as c:
+        groups = c.execute("select id,title from groups order by title").fetchall()
+        data = c.execute("""select c.id,c.title,c.scheduled_at,c.status,count(cg.group_id)
+            from campaigns c left join campaign_groups cg on cg.campaign_id=c.id
+            group by c.id order by c.scheduled_at asc""").fetchall()
+    choices = "".join(
+        f"<label style='display:flex;gap:9px;align-items:center;margin:8px 0'><input style='width:auto;margin:0' type=checkbox name=group_ids value='{i}'> {esc(title)}</label>"
+        for i,title in groups
+    ) or "<p class=muted>Сначала добавьте чаты в разделе «Сообщества».</p>"
+    rows = "".join(
+        f"<tr><td>#{i}</td><td>{esc(title)}</td><td>{esc(when)}</td><td><span class=tag>{esc(state)}</span></td><td>{count}</td><td>" +
+        (f"<form method=post action='/campaigns/{i}/pause'><button class=danger>Пауза</button></form>" if state == "scheduled" else
+         f"<form method=post action='/campaigns/{i}/resume'><button>Возобновить</button></form>" if state == "paused" else "") +
+        f"</td></tr>" for i,title,when,state,count in data
+    ) or "<tr><td colspan=6 class=muted>Кампаний пока нет.</td></tr>"
+    return page("Планировщик кампаний", f"""
+    <p class=muted>Создавайте рекламные публикации и распределяйте их по выбранным чатам. На этом этапе сохраняется расписание; отправка в Telegram будет включена после подключения и проверки аккаунта.</p>
+    <form method=post action=/campaigns>
+      <h2>Новая кампания</h2>
+      <label>Название кампании</label><input name=title required maxlength=140 placeholder="Например, Реклама декабрь">
+      <label>Текст публикации</label><textarea name=message required rows=5 maxlength=10000 placeholder="Текст рекламного поста"></textarea>
+      <label>Ссылка (необязательно)</label><input name=link maxlength=1000 placeholder="https://...">
+      <label>Дата и время</label><input type=datetime-local name=scheduled_at required>
+      <h3>Выбрать чаты</h3><p class=muted>Можно выбрать несколько чатов, включая все нужные из каталога.</p>
+      <div class=card style='max-height:280px;overflow:auto'>{choices}</div>
+      <button>Сохранить кампанию</button>
+    </form>
+    <section class=card><h2>Кампании и расписание</h2><div class=scroll><table><tr><th>ID</th><th>Кампания</th><th>Запланировано</th><th>Статус</th><th>Чатов</th><th>Управление</th></tr>{rows}</table></div></section>
+    """)
+
+@app.post("/campaigns")
+def create_campaign(title: str = Form(...), message: str = Form(...), link: str = Form(""), scheduled_at: str = Form(...), group_ids: list[int] = Form([]), _: bool = Depends(require_admin)):
+    if not group_ids:
+        raise HTTPException(status_code=400, detail="Выберите хотя бы один чат.")
+    try:
+        when = datetime.fromisoformat(scheduled_at)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Некорректная дата и время.")
+    if when <= datetime.now():
+        raise HTTPException(status_code=400, detail="Выберите время в будущем.")
+    with sqlite3.connect(DB) as c:
+        valid_ids = {row[0] for row in c.execute(
+            f"select id from groups where id in ({','.join('?' for _ in group_ids)})", group_ids
+        ).fetchall()}
+        if not valid_ids:
+            raise HTTPException(status_code=400, detail="Выбранные чаты не найдены.")
+        cur = c.execute("insert into campaigns(title,message,link,scheduled_at,status) values(?,?,?,?,?)",
+                        (title.strip(), message.strip(), link.strip(), when.isoformat(timespec="minutes"), "scheduled"))
+        campaign_id = cur.lastrowid
+        c.executemany("insert into campaign_groups(campaign_id,group_id) values(?,?)",
+                      [(campaign_id, gid) for gid in sorted(valid_ids)])
+        c.execute("insert into activity(action,details) values(?,?)", ("Кампания создана", f"{title.strip()} · {len(valid_ids)} чатов"))
+    return RedirectResponse("/campaigns", 303)
+
+@app.post("/campaigns/{campaign_id}/pause")
+def pause_campaign(campaign_id: int, _: bool = Depends(require_admin)):
+    with sqlite3.connect(DB) as c:
+        c.execute("update campaigns set status='paused' where id=? and status='scheduled'", (campaign_id,))
+        c.execute("insert into activity(action,details) values(?,?)", ("Кампания приостановлена", str(campaign_id)))
+    return RedirectResponse("/campaigns", 303)
+
+@app.post("/campaigns/{campaign_id}/resume")
+def resume_campaign(campaign_id: int, _: bool = Depends(require_admin)):
+    with sqlite3.connect(DB) as c:
+        c.execute("update campaigns set status='scheduled' where id=? and status='paused'", (campaign_id,))
+        c.execute("insert into activity(action,details) values(?,?)", ("Кампания возобновлена", str(campaign_id)))
+    return RedirectResponse("/campaigns", 303)
